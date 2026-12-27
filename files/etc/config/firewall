@@ -1,0 +1,54 @@
+config defaults
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option synflood_protect '1'
+	option flow_offloading '0'
+
+config zone
+	option name 'lan'
+	list network 'lan'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone
+	option name 'wan'
+	list network 'wan'
+	list network 'wan6'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '1'
+	option mtu_fix '1'
+
+config forwarding
+	option src 'lan'
+	option dest 'wan'
+
+# Allow captive portal HTTP traffic from unauthenticated clients
+config rule
+	option name 'Allow-Captive-HTTP'
+	option src 'lan'
+	option dest_port '80'
+	option proto 'tcp'
+	option target 'ACCEPT'
+
+# Allow LuCI admin interface on port 8080
+config rule
+	option name 'Allow-LuCI-8080'
+	option src 'lan'
+	option dest_port '8080'
+	option proto 'tcp'
+	option target 'ACCEPT'
+
+# Redirect unauthenticated LAN HTTP requests to 10.0.0.1
+config redirect
+	option name 'Captive-Portal-Redirect'
+	option src 'lan'
+	option proto 'tcp'
+	option src_dport '80'
+	option dest_ip '10.0.0.1'
+	option dest_port '80'
+	option target 'DNAT'
+	option enabled '1'

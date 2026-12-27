@@ -1,0 +1,104 @@
+#!/bin/sh
+# /www/cgi-bin/pisowifi
+# CGI endpoint for captive portal user dashboard & ESP8266/ESP32 coinslot pulses
+
+CONFIG_FILE="/etc/pisowifi/config.json"
+SESSIONS_FILE="/tmp/pisowifi/sessions.json"
+LEDGER_FILE="/etc/pisowifi/sales.jsonl"
+SECRET="rj1200g-pwf-8841c2"
+
+echo "Content-Type: application/json"
+echo "Access-Control-Allow-Origin: *"
+echo ""
+
+get_param() {
+  echo "$QUERY_STRING" | tr '&' '\n' | grep "^$1=" | head -n1 | cut -d'=' -f2-
+}
+
+ACTION=$(get_param action)
+CLIENT_IP="${REMOTE_ADDR:-0.0.0.0}"
+CLIENT_MAC=$(awk -v ip="$CLIENT_IP" '$1==ip {print $4}' /proc/net/arp | head -n1)
+[ -z "$CLIENT_MAC" ] && CLIENT_MAC="00:00:00:00:00:00"
+NOW=$(date +%s)
+
+mkdir -p /tmp/pisowifi /etc/pisowifi
+[ -f "$SESSIONS_FILE" ] || echo '[]' > "$SESSIONS_FILE"
+[ -f "$LEDGER_FILE" ] || touch "$LEDGER_FILE"
+
+calc_minutes() {
+  local AMT="$1"
+  jq -r --argjson amt "$AMT" '
+    (.rates | sort_by(-.pesos)) as $tiers |
+    reduce $tiers[] as $t ({rem: $amt, min: 0};
+      if .rem >= $t.pesos then
+        ((.rem / $t.pesos) | floor) as $c |
+        { rem: (.rem - ($c * $t.pesos)), min: (.min + ($c * ($t.minutes + ($t.bonusMinutes // 0)))) }
+      else . end
+    ) | .min
+  ' "$CONFIG_FILE"
+}
+
+case "$ACTION" in
+  config)
+    cat "$CONFIG_FILE"
+    ;;
+  status)
+    SESS=$(jq -c --arg mac "$CLIENT_MAC" 'map(select(.mac == $mac)) | .[0] // {}' "$SESSIONS_FILE")
+    printf '{"ip":"%s","mac":"%s","now":%s,"session":%s}\n' "$CLIENT_IP" "$CLIENT_MAC" "$NOW" "$SESS"
+    ;;
+  coin)
+    TOKEN=$(get_param secret)
+    AMT=$(get_param amount)
+    TARGET_MAC=$(get_param mac)
+    [ -z "$TARGET_MAC" ] && TARGET_MAC="$CLIENT_MAC"
+    if [ "$TOKEN" != "$SECRET" ]; then
+      echo '{"ok":false,"error":"Invalid coinslot secret"}'
+      exit 0
+    fi
+    MINS=$(calc_minutes "${AMT:-0}")
+    ADD_SEC=$((MINS * 60))
+    TMP=$(mktemp)
+    jq --arg mac "$TARGET_MAC" --arg ip "$CLIENT_IP" --argjson add "$ADD_SEC" --argjson amt "${AMT:-0}" --argjson now "$NOW" '
+      if any(.[]; .mac == $mac) then
+        map(if .mac == $mac then
+          .expiresAt = (if (.expiresAt // 0) > $now then .expiresAt + $add else $now + $add end)
+          | .paused = false
+          | .paidPhp = ((.paidPhp // 0) + $amt)
+        else . end)
+      else
+        . + [{ mac: $mac, ip: $ip, expiresAt: ($now + $add), paused: false, paidPhp: $amt, classId: (10 + (length % 200)) }]
+      end
+    ' "$SESSIONS_FILE" > "$TMP" && mv "$TMP" "$SESSIONS_FILE"
+    printf '{"ts":%s,"source":"coin","amountPhp":%s,"minutes":%s,"mac":"%s"}\n' "$NOW" "${AMT:-0}" "$MINS" "$TARGET_MAC" >> "$LEDGER_FILE"
+    nft add element inet pisowifi authorized_macs "{ $TARGET_MAC timeout ${ADD_SEC}s }" 2>/dev/null || true
+    printf '{"ok":true,"amountPhp":%s,"minutesAdded":%s,"mac":"%s"}\n' "${AMT:-0}" "$MINS" "$TARGET_MAC"
+    ;;
+  pause)
+    TMP=$(mktemp)
+    jq --arg mac "$CLIENT_MAC" --argjson now "$NOW" '
+      map(if .mac == $mac and (.paused | not) and (.expiresAt > $now) then
+        .pausedRemaining = (.expiresAt - $now) | .paused = true
+      else . end)
+    ' "$SESSIONS_FILE" > "$TMP" && mv "$TMP" "$SESSIONS_FILE"
+    nft delete element inet pisowifi authorized_macs "{ $CLIENT_MAC }" 2>/dev/null || true
+    echo '{"ok":true,"paused":true}'
+    ;;
+  resume)
+    TMP=$(mktemp)
+    jq --arg mac "$CLIENT_MAC" --argjson now "$NOW" '
+      map(if .mac == $mac and .paused == true then
+        .expiresAt = ($now + (.pausedRemaining // 0)) | .pausedRemaining = 0 | .paused = false
+      else . end)
+    ' "$SESSIONS_FILE" > "$TMP" && mv "$TMP" "$SESSIONS_FILE"
+    echo '{"ok":true,"paused":false}'
+    ;;
+  admin_stats)
+    TOTAL=$(jq -s 'map(.amountPhp) | add // 0' "$LEDGER_FILE" 2>/dev/null || echo 0)
+    COINS=$(wc -l < "$LEDGER_FILE" 2>/dev/null || echo 0)
+    SESSIONS=$(cat "$SESSIONS_FILE" 2>/dev/null || echo '[]')
+    printf '{"totalRevenuePhp":%s,"transactions":%s,"sessions":%s}\n' "$TOTAL" "$COINS" "$SESSIONS"
+    ;;
+  *)
+    echo '{"ok":false,"error":"Unknown action"}'
+    ;;
+esac

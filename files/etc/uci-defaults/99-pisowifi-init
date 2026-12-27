@@ -1,0 +1,29 @@
+#!/bin/sh
+# /etc/uci-defaults/99-pisowifi-init
+# Runs once on first boot after flashing Ruijie Reyee RG-EW1200G PRO
+
+# Set timezone
+uci set system.@system[0].hostname='pisowifi-ew1200g'
+uci set system.@system[0].timezone='PST-8'
+uci set system.@system[0].zonename='Asia/Manila'
+uci commit system
+
+# Serve PisoWiFi portal on port 80 and keep LuCI on port 8080
+uci set uhttpd.main.home='/www/pisowifi'
+uci set uhttpd.main.listen_http='10.0.0.1:80'
+uci set uhttpd.main.cgi_prefix='/cgi-bin'
+uci set uhttpd.main.error_page='/index.html'
+uci -q delete uhttpd.luci
+uci set uhttpd.luci='uhttpd'
+uci add_list uhttpd.luci.listen_http='10.0.0.1:8080'
+uci set uhttpd.luci.home='/www'
+uci set uhttpd.luci.cgi_prefix='/cgi-bin'
+uci commit uhttpd
+
+# Make scripts executable
+chmod +x /usr/bin/pisowifi-daemon.sh /www/cgi-bin/pisowifi
+
+# Ensure daemon starts on every boot
+grep -q pisowifi-daemon /etc/rc.local || sed -i '/^exit 0/i /usr/bin/pisowifi-daemon.sh &' /etc/rc.local
+
+exit 0

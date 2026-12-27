@@ -1,0 +1,79 @@
+#!/usr/sbin/nft -f
+# Ruijie Reyee RG-EW1200G PRO PisoWiFi Protection Ruleset
+# Loaded automatically by OpenWrt fw4 from /etc/nftables.d/20-pisowifi-protect.nft
+
+table inet pisowifi {
+  # Authorized client MAC addresses managed dynamically by /usr/bin/pisowifi-daemon.sh
+  set authorized_macs {
+    type ether_addr
+    flags dynamic, timeout
+    timeout 24h
+  }
+
+  # Coinslot ESP8266/ESP32 webhook allowlist
+  set coinslot_ips {
+    type ipv4_addr
+    flags timeout
+  }
+
+  chain pisowifi_forward {
+    type filter hook forward priority filter - 5; policy accept;
+
+    # Always allow established replies
+    ct state established,related accept
+
+    # Drop torrent traffic even for paid clients
+    # Anti-Torrent: drop BitTorrent peer ports & uTP/DHT traffic
+    tcp dport { 6881-6889, 51413 } drop counter comment "block-bt-tcp"
+    udp dport { 6881-6889, 51413 } drop counter comment "block-bt-udp"
+    udp dport { 6771, 6881, 7881, 8999, 1337 } drop counter comment "block-bt-dht"
+    ip saddr 10.0.0.0/24 tcp sport { 6881-6889 } drop counter comment "block-bt-seed"
+
+    # Block unauthenticated clients from WAN (allow authorized MACs only)
+    iifname "br-lan" oifname "wan" ether saddr @authorized_macs accept
+    iifname "br-lan" oifname "wan" reject with icmp type admin-prohibited
+  }
+
+  chain pisowifi_gaming_qos {
+    type filter hook forward priority mangle; policy accept;
+    # Mobile Legends: Bang Bang (UDP)
+    udp dport { 5000-5221,5500-5600,30000-30300 } ip dscp set cs5 counter comment "game-mlbb-udp"
+    # Mobile Legends: Bang Bang (TCP)
+    tcp dport { 30000-30300 } ip dscp set cs5 counter comment "game-mlbb-tcp"
+    # Call of Duty: Mobile (UDP)
+    udp dport { 7085-7995,10000-10099,17000-20000 } ip dscp set cs5 counter comment "game-codm-udp"
+    # Call of Duty: Mobile (TCP)
+    tcp dport { 3013,10000-10099 } ip dscp set cs5 counter comment "game-codm-tcp"
+    # Valorant / Riot Games (UDP)
+    udp dport { 7000-8000,8180-8181 } ip dscp set cs5 counter comment "game-valorant-udp"
+    # Valorant / Riot Games (TCP)
+    tcp dport { 2099,5222-5223,8393-8400 } ip dscp set cs5 counter comment "game-valorant-tcp"
+    # Roblox (UDP)
+    udp dport { 49152-65535 } ip dscp set cs5 counter comment "game-roblox-udp"
+    # Free Fire / Garena (UDP)
+    udp dport { 7006,10001-10009,17000-17010 } ip dscp set cs5 counter comment "game-freefire-udp"
+    # Free Fire / Garena (TCP)
+    tcp dport { 39003,39698,39779 } ip dscp set cs5 counter comment "game-freefire-tcp"
+    # Dota 2 / Steam Relay (UDP)
+    udp dport { 27000-27100 } ip dscp set cs5 counter comment "game-dota2-udp"
+    # Dota 2 / Steam Relay (TCP)
+    tcp dport { 27015-27030 } ip dscp set cs5 counter comment "game-dota2-tcp"
+  }
+
+  chain pisowifi_mangle_post {
+    type filter hook postrouting priority mangle; policy accept;
+    # Anti-Tethering: lock IPv4 TTL to 64 so phone hotspots drop packets
+    oifname "br-lan" ip ttl set 64 counter comment "anti-tether-ttl-down"
+    oifname "wan" ip ttl set 64 counter comment "anti-tether-ttl-up"
+    oifname "br-lan" ip6 hoplimit set 64 counter comment "anti-tether-hl-down"
+}
+
+  chain pisowifi_redirect {
+    type nat hook prerouting priority dstnat - 10; policy accept;
+    # Skip redirect for already authorized clients
+    iifname "br-lan" ether saddr @authorized_macs return
+    # Skip redirect for coinslot webhook and gateway itself
+    iifname "br-lan" ip daddr 10.0.0.1 return
+    iifname "br-lan" tcp dport 80 dnat ip to 10.0.0.1:80
+  }
+}

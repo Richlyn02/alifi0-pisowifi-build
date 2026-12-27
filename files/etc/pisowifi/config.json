@@ -1,0 +1,64 @@
+{
+  "hardware": "Ruijie Reyee RG-EW1200G PRO v1.1",
+  "openwrt": "24.10.0",
+  "gatewayIp": "10.0.0.1",
+  "shopName": "KantoNet PisoWiFi",
+  "welcomeTagline": "Mabilis na Fiber WiFi para sa Barangay — Insert Coin & Connect",
+  "contactInfo": "GCash / Support: 0917-555-0192",
+  "announcement": "Gaming priority enabled (MLBB, CODM, Valorant, Roblox). Anti-tethering active.",
+  "allowPause": true,
+  "minPauseRemainingMin": 5,
+  "maxPausePerDay": 5,
+  "autoRateBonus": true,
+  "rates": [
+    {
+      "pesos": 1,
+      "minutes": 6,
+      "bonusMinutes": 0,
+      "label": "Quick Browse"
+    },
+    {
+      "pesos": 5,
+      "minutes": 30,
+      "bonusMinutes": 5,
+      "label": "Standard"
+    },
+    {
+      "pesos": 10,
+      "minutes": 60,
+      "bonusMinutes": 20,
+      "label": "Sulit Pack"
+    },
+    {
+      "pesos": 20,
+      "minutes": 120,
+      "bonusMinutes": 60,
+      "label": "All-Afternoon"
+    }
+  ],
+  "bandwidth": {
+    "userDownloadMbps": 10,
+    "userUploadMbps": 5,
+    "wanDownloadMbps": 150,
+    "wanUploadMbps": 100
+  },
+  "coinslot": {
+    "mode": "esp8266_wifi",
+    "deviceLabel": "ESP8266-Coinbox-01",
+    "webhookSecret": "rj1200g-pwf-8841c2",
+    "coinCountdownSec": 25,
+    "acceptedCoins": [
+      1,
+      5,
+      10,
+      20
+    ]
+  },
+  "protection": {
+    "antiTethering": true,
+    "forcedTtl": 64,
+    "antiTorrent": true,
+    "gamingPriority": true,
+    "dscpClass": "CS5"
+  }
+}
